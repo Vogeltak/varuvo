@@ -15,13 +15,15 @@ use anyhow::{anyhow, Result};
 use calamine::{open_workbook_from_rs, Data, Reader, Xlsx};
 use rust_xlsxwriter::{Format, Formula, Workbook, Worksheet};
 
+// Must be listed in the same order as they appear in the export, because
+// `col_of` uses the index in this list as the output column index.
 const COLUMN_FILTER: [&str; 7] = [
     "Art. nr.",
     "Merk",
     "Omschrijving",
     "Inhoud",
+    "DIP",
     "BTW",
-    "AVP",
     "Aantal",
 ];
 
@@ -170,10 +172,11 @@ pub fn process_varuvo_export(cursor: Cursor<axum::body::Bytes>) -> Result<Vec<u8
             let mut next_free_col = NextFreeCol::new(new_row.len());
 
             // Calculate subtotaal by multiplying the # of items (aantal) with
-            // the sales price (AVP). Add it as a new column to the row.
+            // the price actually paid (DIP, excl. VAT). Not AVP: that is the
+            // advised retail price, which differs from what we pay.
             let col_subtotaal = next_free_col.get();
             let col_aantal = col_of("Aantal")?;
-            let col_price = col_of("AVP")?;
+            let col_price = col_of("DIP")?;
             let subtotaal = Formula::new(format!(
                 "={}{formula_row}*{}{formula_row}",
                 COLUMN_MAPPING[col_price], COLUMN_MAPPING[col_aantal]
