@@ -144,6 +144,15 @@ fn write_formula(
     Ok(())
 }
 
+/// Number of characters of an amount formatted as "€#,##0.00".
+fn currency_width(amount: f64) -> usize {
+    let digits = format!("{:.0}", amount.abs().trunc()).len();
+    let separators = (digits - 1) / 3;
+    let sign = usize::from(amount < 0.0);
+    // "€" + integer digits + thousands separators + ".00"
+    1 + sign + digits + separators + 3
+}
+
 /// Write the given order lines to a new workbook with computed columns.
 pub fn build_workbook(lines: &[Line]) -> Result<Vec<u8>> {
     let mut target = Workbook::new();
@@ -195,6 +204,25 @@ pub fn build_workbook(lines: &[Line]) -> Result<Vec<u8>> {
     }
 
     sheet.autofit();
+
+    // Autofit can't see formula results, which are only computed when the file
+    // is opened, so the sums would show up as "###". Widen the sum columns to
+    // fit the totals, which are the widest values in those columns.
+    let subtotal: f64 = lines.iter().map(|l| l.avp * l.aantal).sum();
+    let btw_total: f64 = lines.iter().map(|l| l.avp * l.aantal * l.btw).sum();
+    let quantity: f64 = lines.iter().map(|l| l.aantal).sum();
+    for (header, chars) in [
+        ("Aantal", quantity.round().to_string().len()),
+        ("Subtotaal", currency_width(subtotal)),
+        ("BTW totaal", currency_width(btw_total)),
+        ("Totaal", currency_width(subtotal + btw_total)),
+    ] {
+        let col = letter(header) as u16 - 'A' as u16;
+        // Some slack for the bold font and cell padding.
+        let width = chars.max(header.len()) as f64 + 3.0;
+        sheet.set_column_width(col, width)?;
+    }
+
     target
         .save_to_buffer()
         .map_err(|e| anyhow!("Failed to write xlsx to buffer: {e}"))
