@@ -1,19 +1,34 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="nl">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ellens Varuvo</title>
     <style>
+        :root {
+            --bg: #f1ebf3;
+            --surface: #fbf8fc;
+            --accent: #6d3f80;
+            --accent-soft: #e2d5e8;
+            --text: #222;
+            --muted: #6b6470;
+            --border: #d6cadb;
+        }
+        * { box-sizing: border-box; }
         body {
-            background: #f1ebf3;
+            margin: 0;
+            padding: 0 16px 32px;
+            background: var(--bg);
+            color: var(--text);
             font-family: sans-serif;
             display: flex;
             flex-direction: column;
             align-items: center;
         }
+        h1 { text-align: center; }
         #dropzone {
             width: 300px;
+            max-width: 100%;
             height: 200px;
             border: 2px dashed #333;
             border-radius: 16px;
@@ -22,30 +37,159 @@
             display: flex;
             justify-content: center;
             align-items: center;
+            text-align: center;
+            cursor: pointer;
         }
-        #dropzone.dragover {
-            background-color: #e2d5e8;
+        #dropzone.dragover { background-color: var(--accent-soft); }
+        body.loaded #dropzone {
+            height: auto;
+            width: auto;
+            padding: 4px 16px;
+            margin-top: 0;
+            border-width: 1px;
         }
-        #error-message {
-            color: red;
-            font-weight: bold;
+        body.loaded #intro { display: none; }
+        #error-message { color: red; font-weight: bold; }
+
+        #order { display: none; width: 100%; max-width: 1200px; }
+        body.loaded #order { display: block; }
+
+        .toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+            margin: 8px 0;
         }
+        .toolbar .spacer { flex: 1; }
+        button {
+            font: inherit;
+            padding: 6px 12px;
+            border-radius: 8px;
+            border: 1px solid var(--accent);
+            background: var(--surface);
+            color: var(--accent);
+            cursor: pointer;
+        }
+        button.primary { background: var(--accent); color: white; }
+        button:disabled { opacity: 0.5; cursor: default; }
+
+        .summary {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 8px;
+            margin: 8px 0 16px;
+        }
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 10px 14px;
+        }
+        .card .label { color: var(--muted); font-size: 0.85em; }
+        .card .value { font-size: 1.5em; font-weight: bold; font-variant-numeric: tabular-nums; }
+        .card .of { color: var(--muted); font-size: 0.85em; font-variant-numeric: tabular-nums; }
+
+        .table-wrap {
+            overflow-x: auto;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+        }
+        table { border-collapse: collapse; width: 100%; font-size: 0.9em; }
+        th, td { padding: 6px 8px; text-align: left; white-space: nowrap; }
+        th { background: var(--accent-soft); position: sticky; top: 0; }
+        td.desc { white-space: normal; min-width: 220px; }
+        .num { text-align: right; font-variant-numeric: tabular-nums; }
+        tbody tr { border-top: 1px solid var(--border); cursor: pointer; }
+        tbody tr:hover { background: #f4eef6; }
+        tbody tr.excluded td:not(.keep) { color: #aaa; text-decoration: line-through; }
+        tbody tr.partial .qty input { border-color: var(--accent); font-weight: bold; }
+        tfoot td { border-top: 2px solid var(--accent); font-weight: bold; }
+        .qty input { width: 4em; font: inherit; text-align: right; padding: 2px 4px; }
+        .qty .of { color: var(--muted); }
+        input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+        .muted { color: var(--muted); }
     </style>
 </head>
 <body>
     <h1>Verrijk je Varuvo bestellingenoverzicht</h1>
-    <p>Download je bestelling via <a href="https://www.varuvo.nl/sales/order/history/">Mijn Varuvo</a> (klik op het Excel icoontje)</p>
+    <p id="intro">Download je bestelling via <a href="https://www.varuvo.nl/sales/order/history/">Mijn Varuvo</a> (klik op het Excel icoontje)</p>
     <div id="dropzone">
-        <p>En sleep het dan hier naartoe</p>
-        <input type="file" id="fileInput" style="display: none;">
+        <p id="dropzone-text">En sleep het dan hier naartoe</p>
+        <input type="file" id="fileInput" accept=".xlsx" style="display: none;">
     </div>
     <p id="error-message"></p>
+
+    <section id="order">
+        <div class="toolbar">
+            <strong id="filename"></strong>
+            <span class="muted" id="line-count"></span>
+            <span class="spacer"></span>
+            <button id="select-all">Alles meetellen</button>
+            <button id="select-none">Niets meetellen</button>
+        </div>
+
+        <div class="summary">
+            <div class="card"><div class="label">Subtotaal (excl. BTW)</div><div class="value" id="sum-subtotaal"></div><div class="of" id="all-subtotaal"></div></div>
+            <div class="card"><div class="label">BTW</div><div class="value" id="sum-btw"></div><div class="of" id="all-btw"></div></div>
+            <div class="card"><div class="label">Totaal (incl. BTW)</div><div class="value" id="sum-totaal"></div><div class="of" id="all-totaal"></div></div>
+        </div>
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th title="Tel mee"></th>
+                        <th>Art. nr.</th>
+                        <th>Merk</th>
+                        <th>Omschrijving</th>
+                        <th>Inhoud</th>
+                        <th class="num">AVP</th>
+                        <th class="num">BTW</th>
+                        <th class="num">Aantal</th>
+                        <th class="num">Subtotaal</th>
+                        <th class="num">BTW totaal</th>
+                        <th class="num">Totaal</th>
+                    </tr>
+                </thead>
+                <tbody id="lines"></tbody>
+                <tfoot>
+                    <tr>
+                        <td></td>
+                        <td colspan="6">Totaal selectie</td>
+                        <td class="num" id="foot-aantal"></td>
+                        <td class="num" id="foot-subtotaal"></td>
+                        <td class="num" id="foot-btw"></td>
+                        <td class="num" id="foot-totaal"></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+
+        <div class="toolbar">
+            <span class="spacer"></span>
+            <button id="download-all">Download volledig</button>
+            <button id="download-selection" class="primary">Download selectie</button>
+        </div>
+    </section>
+
     <p>Liefs van Max</p>
 
     <script>
         const dropzone = document.getElementById('dropzone');
         const fileInput = document.getElementById('fileInput');
         const errorMessage = document.getElementById('error-message');
+        const tbody = document.getElementById('lines');
+        const $ = (id) => document.getElementById(id);
+
+        const euro = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' });
+        const percent = new Intl.NumberFormat('nl-NL', { style: 'percent' });
+
+        // Current order: the lines as parsed by the server, plus per line how
+        // many of them count (`count`) and whether the line counts at all
+        // (`included`). Excluding keeps `count`, so re-including restores it.
+        let order = null;
 
         dropzone.addEventListener('click', () => fileInput.click());
         dropzone.addEventListener('dragover', (e) => {
@@ -55,52 +199,205 @@
         dropzone.addEventListener('dragleave', () => {
             dropzone.classList.remove('dragover');
         });
-        dropzone.addEventListener('drop', handleDrop);
-        fileInput.addEventListener('change', handleFileSelect);
-
-        function handleDrop(e) {
+        dropzone.addEventListener('drop', (e) => {
             e.preventDefault();
             dropzone.classList.remove('dragover');
-            const files = e.dataTransfer.files;
-            if (files.length) {
-                uploadFile(files[0]);
-            }
-        }
+            if (e.dataTransfer.files.length) loadFile(e.dataTransfer.files[0]);
+        });
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length) loadFile(e.target.files[0]);
+            fileInput.value = '';
+        });
 
-        function handleFileSelect(e) {
-            const files = e.target.files;
-            if (files.length) {
-                uploadFile(files[0]);
-            }
-        }
-
-        async function uploadFile(file) {
+        async function loadFile(file) {
+            errorMessage.textContent = '';
             const formData = new FormData();
             formData.append('file', file);
 
-            // Clear any previous error messages
-            errorMessage.textContent = '';
-
-
             try {
-                const response = await fetch('/process', {
-                    method: 'POST',
-                    body: formData
+                const response = await fetch('/parse', { method: 'POST', body: formData });
+                if (!response.ok) throw new Error(await response.text());
+                const lines = await response.json();
+
+                order = {
+                    name: file.name,
+                    lines: lines.map((line) => ({ ...line, count: line.aantal, included: true })),
+                };
+                document.body.classList.add('loaded');
+                $('dropzone-text').textContent = 'Ander bestand? Sleep het hier naartoe';
+                renderTable();
+            } catch (error) {
+                console.error(error);
+                errorMessage.textContent = error.message;
+            }
+        }
+
+        // Prices (AVP) exclude VAT, so VAT comes on top.
+        function amounts(line, quantity) {
+            const subtotaal = line.avp * quantity;
+            const btw = subtotaal * line.btw;
+            return { subtotaal, btw, totaal: subtotaal + btw };
+        }
+
+        function counted(line) {
+            return line.included ? line.count : 0;
+        }
+
+        function cell(row, text, className) {
+            const td = document.createElement('td');
+            td.textContent = text;
+            if (className) td.className = className;
+            row.appendChild(td);
+            return td;
+        }
+
+        function renderTable() {
+            $('filename').textContent = order.name;
+            tbody.replaceChildren();
+
+            order.lines.forEach((line) => {
+                const tr = document.createElement('tr');
+
+                const check = document.createElement('input');
+                check.type = 'checkbox';
+                check.title = 'Tel mee';
+                check.addEventListener('change', () => {
+                    line.included = check.checked;
+                    if (line.included && line.count === 0) line.count = line.aantal;
+                    update();
+                });
+                cell(tr, '', 'keep').appendChild(check);
+
+                cell(tr, line.art_nr);
+                cell(tr, line.merk);
+                cell(tr, line.omschrijving, 'desc');
+                cell(tr, line.inhoud);
+                cell(tr, euro.format(line.avp), 'num');
+                cell(tr, percent.format(line.btw), 'num');
+
+                const qty = cell(tr, '', 'num qty keep');
+                const input = document.createElement('input');
+                input.type = 'number';
+                input.min = 0;
+                input.max = line.aantal;
+                input.step = 1;
+                input.title = `Hoeveel van de ${line.aantal} meetellen`;
+                input.addEventListener('input', () => {
+                    const value = Number(input.value);
+                    if (input.value === '' || Number.isNaN(value)) return;
+                    line.count = Math.min(Math.max(Math.round(value), 0), line.aantal);
+                    line.included = line.count > 0;
+                    update({ keepInput: input });
+                });
+                input.addEventListener('blur', () => update());
+                qty.append(input, ' ');
+                const of = document.createElement('span');
+                of.className = 'of';
+                of.textContent = `/ ${line.aantal}`;
+                qty.appendChild(of);
+
+                const subtotaal = cell(tr, '', 'num');
+                const btw = cell(tr, '', 'num');
+                const totaal = cell(tr, '', 'num');
+
+                // Clicking anywhere on the row (except the inputs) toggles it.
+                tr.addEventListener('click', (e) => {
+                    if (e.target.tagName === 'INPUT') return;
+                    check.click();
                 });
 
-                if (!response.ok) {
-                    const errorText = await response.text();
-                    throw new Error(errorText);
-                }
+                line.view = { tr, check, input, subtotaal, btw, totaal };
+                tbody.appendChild(tr);
+            });
+
+            update();
+        }
+
+        function update({ keepInput } = {}) {
+            const sum = { aantal: 0, subtotaal: 0, btw: 0, totaal: 0 };
+            const all = { subtotaal: 0, btw: 0, totaal: 0 };
+            let includedLines = 0;
+
+            for (const line of order.lines) {
+                const n = counted(line);
+                const a = amounts(line, n);
+                const v = line.view;
+
+                v.check.checked = line.included;
+                // Don't overwrite the input someone is typing in.
+                if (v.input !== keepInput) v.input.value = n;
+                v.tr.classList.toggle('excluded', n === 0);
+                v.tr.classList.toggle('partial', n > 0 && n < line.aantal);
+                v.subtotaal.textContent = euro.format(a.subtotaal);
+                v.btw.textContent = euro.format(a.btw);
+                v.totaal.textContent = euro.format(a.totaal);
+
+                if (n > 0) includedLines++;
+                sum.aantal += n;
+                sum.subtotaal += a.subtotaal;
+                sum.btw += a.btw;
+                sum.totaal += a.totaal;
+
+                const full = amounts(line, line.aantal);
+                all.subtotaal += full.subtotaal;
+                all.btw += full.btw;
+                all.totaal += full.totaal;
+            }
+
+            const totalItems = order.lines.reduce((s, l) => s + l.aantal, 0);
+            $('line-count').textContent =
+                `${includedLines} van ${order.lines.length} regels, ${sum.aantal} van ${totalItems} artikelen`;
+
+            for (const key of ['subtotaal', 'btw', 'totaal']) {
+                $(`sum-${key}`).textContent = euro.format(sum[key]);
+                $(`all-${key}`).textContent = `van ${euro.format(all[key])}`;
+                $(`foot-${key}`).textContent = euro.format(sum[key]);
+            }
+            $('foot-aantal').textContent = sum.aantal;
+            $('download-selection').disabled = includedLines === 0;
+        }
+
+        function setAll(included) {
+            for (const line of order.lines) {
+                line.included = included;
+                if (included) line.count = line.aantal;
+            }
+            update();
+        }
+        $('select-all').addEventListener('click', () => setAll(true));
+        $('select-none').addEventListener('click', () => setAll(false));
+
+        function plain({ art_nr, merk, omschrijving, inhoud, avp, btw }, aantal) {
+            return { art_nr, merk, omschrijving, inhoud, avp, btw, aantal };
+        }
+
+        $('download-all').addEventListener('click', () => {
+            download('BEREKEND-' + order.name, order.lines.map((l) => plain(l, l.aantal)));
+        });
+        $('download-selection').addEventListener('click', () => {
+            const lines = order.lines.filter((l) => counted(l) > 0).map((l) => plain(l, counted(l)));
+            download('SELECTIE-' + order.name, lines);
+        });
+
+        async function download(filename, lines) {
+            errorMessage.textContent = '';
+            try {
+                const response = await fetch('/export', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ filename, lines }),
+                });
+                if (!response.ok) throw new Error(await response.text());
 
                 const blob = await response.blob();
                 const url = window.URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.style.display = 'none';
                 a.href = url;
-                a.download = 'BEREKEND_' + file.name;
+                a.download = filename;
                 document.body.appendChild(a);
                 a.click();
+                a.remove();
                 window.URL.revokeObjectURL(url);
             } catch (error) {
                 console.error(error);
